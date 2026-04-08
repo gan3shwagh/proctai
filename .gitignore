@@ -38,3 +38,16 @@ temp/
 
 # Brain/artifacts
 .gemini/
+
+# Playwright test results
+test-results/
+playwright-report/
+playwright/.cache/
+
+# Convex compiled outputs (Convex bundles .ts directly)
+convex/**/*.js
+convex/**/*.js.map
+convex/**/*.d.ts
+convex/**/*.d.ts.map
+!convex/_generated/**/*.js
+!convex/_generated/**/*.d.ts

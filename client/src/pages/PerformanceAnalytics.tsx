@@ -1,95 +1,45 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { Sidebar } from '../components/Sidebar';
-import { TrendingUp, Award, AlertTriangle, Target, Loader2 } from 'lucide-react';
-import { API_BASE_URL } from '../services/api';
+import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { useQuery } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
 
-interface ExamSession {
-    id: string;
-    exam_title: string;
-    started_at: string;
-    score: number;
-    credibility_score: number;
-    violations_count: number;
-}
-
-interface Stats {
-    totalExams: number;
-    averageScore: number;
-    totalViolations: number;
-    highestScore: number;
-    lowestScore: number;
-    averageCredibility: number;
-}
 
 export const PerformanceAnalytics: React.FC = () => {
     const { user } = useAuth();
-    const [sessions, setSessions] = useState<ExamSession[]>([]);
-    const [stats, setStats] = useState<Stats | null>(null);
-    const [loading, setLoading] = useState(true);
+    const historyData = useQuery((api.sessions as any).getMyHistoryWithExams, user ? { user_id: user.id } : "skip");
+    const stats = useQuery(api.analytics.getStudentHistoryStats, user ? { user_id: user.id } : "skip");
 
-    useEffect(() => {
-        fetchData();
-    }, [user]);
+    const sortedHistory = React.useMemo(() => {
+        if (!historyData) return [];
+        return [...historyData].sort((a: any, b: any) =>
+            new Date(b.started_at).getTime() - new Date(a.started_at).getTime()
+        );
+    }, [historyData]);
 
-    const fetchData = async () => {
-        if (!user) return;
-
-        try {
-            setLoading(true);
-
-            // Fetch exam history
-            const historyResponse = await fetch(`${API_BASE_URL}/sessions/my-history?user_id=${user.id}`);
-            if (!historyResponse.ok) throw new Error('Failed to fetch history');
-            const historyData = await historyResponse.json();
-            setSessions(historyData);
-
-            // Calculate statistics
-            if (historyData.length > 0) {
-                const scores = historyData.map((s: ExamSession) => s.score);
-                const credibilityScores = historyData.map((s: ExamSession) => s.credibility_score);
-                const totalViolations = historyData.reduce((sum: number, s: ExamSession) => sum + s.violations_count, 0);
-
-                setStats({
-                    totalExams: historyData.length,
-                    averageScore: Math.round(scores.reduce((a: number, b: number) => a + b, 0) / scores.length),
-                    totalViolations,
-                    highestScore: Math.max(...scores),
-                    lowestScore: Math.min(...scores),
-                    averageCredibility: Math.round(credibilityScores.reduce((a: number, b: number) => a + b, 0) / credibilityScores.length),
-                });
-            }
-        } catch (error) {
-            console.error('Error fetching analytics:', error);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const loading = historyData === undefined || stats === undefined;
 
     if (loading) {
         return (
-            <div className="flex h-screen">
+            <div className="flex h-screen bg-background-light dark:bg-background-dark font-display">
                 <Sidebar />
                 <div className="flex-1 flex items-center justify-center">
-                    <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+                    <Loader2 className="w-8 h-8 text-primary animate-spin" />
                 </div>
             </div>
         );
     }
 
-    if (!stats || sessions.length === 0) {
+    if (!stats || sortedHistory.length === 0) {
         return (
-            <div className="flex h-screen bg-gray-50">
+            <div className="flex h-screen bg-background-light dark:bg-background-dark font-display">
                 <Sidebar />
-                <div className="flex-1 overflow-auto">
-                    <div className="p-8">
-                        <div className="max-w-6xl mx-auto">
-                            <h1 className="text-3xl font-bold text-gray-900 mb-8">Performance Analytics</h1>
-                            <div className="bg-white p-12 rounded-xl shadow-sm text-center">
-                                <p className="text-gray-600">
-                                    No exam data available yet. Complete some exams to see your analytics.
-                                </p>
-                            </div>
+                <div className="flex-1 p-8">
+                    <div className="max-w-5xl mx-auto">
+                        <h1 className="text-3xl font-black text-text-main mb-8">My Results</h1>
+                        <div className="bg-surface-light p-12 rounded-xl border border-[#e6e6dd] text-center shadow-sm">
+                            <p className="text-text-muted font-medium">No exam results available yet.</p>
                         </div>
                     </div>
                 </div>
@@ -98,114 +48,81 @@ export const PerformanceAnalytics: React.FC = () => {
     }
 
     return (
-        <div className="flex h-screen bg-gray-50">
+        <div className="flex h-screen bg-background-light dark:bg-background-dark font-display transition-colors">
             <Sidebar />
-            <div className="flex-1 overflow-auto">
-                <div className="p-8">
-                    <div className="max-w-6xl mx-auto">
-                        <h1 className="text-3xl font-bold text-gray-900 mb-8">Performance Analytics</h1>
+            <div className="flex-1 overflow-auto p-8">
+                <div className="max-w-5xl mx-auto">
+                    <h1 className="text-3xl font-black text-text-main mb-8">My Results</h1>
 
-                        {/* Stats Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm text-gray-600 mb-1">Total Exams</p>
-                                        <p className="text-2xl font-bold text-gray-900">{stats.totalExams}</p>
-                                    </div>
-                                    <div className="bg-blue-100 p-3 rounded-lg">
-                                        <Target className="w-6 h-6 text-blue-600" />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm text-gray-600 mb-1">Average Score</p>
-                                        <p className="text-2xl font-bold text-gray-900">{stats.averageScore}%</p>
-                                    </div>
-                                    <div className="bg-green-100 p-3 rounded-lg">
-                                        <Award className="w-6 h-6 text-green-600" />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm text-gray-600 mb-1">Avg Credibility</p>
-                                        <p className="text-2xl font-bold text-gray-900">{stats.averageCredibility}</p>
-                                    </div>
-                                    <div className="bg-purple-100 p-3 rounded-lg">
-                                        <TrendingUp className="w-6 h-6 text-purple-600" />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm text-gray-600 mb-1">Total Violations</p>
-                                        <p className="text-2xl font-bold text-gray-900">{stats.totalViolations}</p>
-                                    </div>
-                                    <div className="bg-red-100 p-3 rounded-lg">
-                                        <AlertTriangle className="w-6 h-6 text-red-600" />
-                                    </div>
-                                </div>
+                    {/* Simplified Stats Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
+                        <div className="bg-surface-light p-6 rounded-xl border border-[#e6e6dd] shadow-sm transform hover:scale-105 transition-transform duration-200">
+                            <p className="text-sm text-text-muted font-bold mb-1">Average Score</p>
+                            <p className="text-3xl font-black text-primary">{stats.averageScore}%</p>
+                        </div>
+                        <div className="bg-surface-light p-6 rounded-xl border border-[#e6e6dd] shadow-sm transform hover:scale-105 transition-transform duration-200">
+                            <p className="text-sm text-text-muted font-bold mb-1">Exams Passed</p>
+                            <div className="flex items-center gap-2">
+                                <p className="text-3xl font-black text-green-600">{stats.examsPassed}</p>
+                                <span className="text-sm text-text-muted font-medium">/ {historyData.length}</span>
                             </div>
                         </div>
-
-                        {/* Score Range */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
-                            <h2 className="text-xl font-semibold mb-4">Score Range</h2>
-                            <div className="grid grid-cols-2 gap-6">
-                                <div>
-                                    <p className="text-sm text-gray-600 mb-2">Highest Score</p>
-                                    <div className="flex items-baseline gap-2">
-                                        <span className="text-3xl font-bold text-green-600">{stats.highestScore}%</span>
-                                    </div>
-                                </div>
-                                <div>
-                                    <p className="text-sm text-gray-600 mb-2">Lowest Score</p>
-                                    <div className="flex items-baseline gap-2">
-                                        <span className="text-3xl font-bold text-red-600">{stats.lowestScore}%</span>
-                                    </div>
-                                </div>
-                            </div>
+                        <div className="bg-surface-light p-6 rounded-xl border border-[#e6e6dd] shadow-sm transform hover:scale-105 transition-transform duration-200">
+                            <p className="text-sm text-text-muted font-bold mb-1">Best Score</p>
+                            <p className="text-3xl font-black text-primary">{stats.highestScore}%</p>
                         </div>
+                        <div className="bg-surface-light p-6 rounded-xl border border-[#e6e6dd] shadow-sm transform hover:scale-105 transition-transform duration-200">
+                            <p className="text-sm text-text-muted font-bold mb-1">Last Exam</p>
+                            <p className="text-3xl font-black text-text-main">{stats.lastScore}%</p>
+                        </div>
+                    </div>
 
-                        {/* Recent Performance */}
-                        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                            <h2 className="text-xl font-semibold mb-4">Recent Performance</h2>
-                            <div className="space-y-3">
-                                {sessions.slice(0, 5).map((session) => (
-                                    <div key={session.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                                        <div className="flex-1">
-                                            <p className="font-medium text-gray-900">{session.exam_title}</p>
-                                            <p className="text-sm text-gray-600">
-                                                {new Date(session.started_at).toLocaleDateString()}
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-4">
-                                            <div className="text-right">
-                                                <p className="text-sm text-gray-600">Score</p>
-                                                <p className={`font-bold ${session.score >= 80 ? 'text-green-600' :
-                                                        session.score >= 60 ? 'text-yellow-600' :
-                                                            'text-red-600'
-                                                    }`}>
-                                                    {session.score}%
-                                                </p>
-                                            </div>
-                                            <div className="text-right">
-                                                <p className="text-sm text-gray-600">Credibility</p>
-                                                <p className="font-bold text-gray-900">{session.credibility_score}</p>
-                                            </div>
+                    {/* Results List */}
+                    <h2 className="text-xl font-bold text-text-main mb-6">Exam History</h2>
+                    <div className="space-y-4">
+                        {sortedHistory.map((session: any) => (
+                            <div key={session._id} className="bg-surface-light p-6 rounded-xl border border-[#e6e6dd] flex items-center justify-between shadow-sm hover:border-primary transition-colors">
+                                <div>
+                                    <h3 className="font-bold text-lg text-text-main mb-1">
+                                        {session.exam_title}
+                                    </h3>
+                                    <p className="text-sm text-text-muted font-medium">
+                                        {new Date(session.started_at).toLocaleDateString()} at {new Date(session.started_at).toLocaleTimeString()}
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-8">
+                                    <div className="text-right">
+                                        <p className="text-xs text-text-muted uppercase tracking-wider mb-1 font-bold">Status</p>
+                                        <div className="flex items-center gap-2">
+                                            {session.status === 'terminated' ? (
+                                                <>
+                                                    <XCircle className="w-5 h-5 text-amber-500" />
+                                                    <span className="text-sm font-bold text-amber-600">Terminated</span>
+                                                </>
+                                            ) : session.score >= 60 ? (
+                                                <>
+                                                    <CheckCircle2 className="w-5 h-5 text-green-500" />
+                                                    <span className="text-sm font-bold text-green-600">Passed</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <XCircle className="w-5 h-5 text-red-500" />
+                                                    <span className="text-sm font-bold text-red-600">Failed</span>
+                                                </>
+                                            )}
                                         </div>
                                     </div>
-                                ))}
+                                    <div className="bg-[#f8f8f5] px-4 py-2 rounded-lg min-w-[80px] text-center border border-[#e6e6dd]">
+                                        <span className={`text-xl font-black ${(session.score || 0) >= 80 ? 'text-green-600' :
+                                            (session.score || 0) >= 60 ? 'text-primary' :
+                                                'text-red-600'
+                                            }`}>
+                                            {session.score || 0}%
+                                        </span>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
+                        ))}
                     </div>
                 </div>
             </div>

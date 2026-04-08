@@ -38,7 +38,9 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ sessionI
                 {/* Header */}
                 <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50">
                     <div>
-                        <h2 className="text-xl font-bold text-gray-900">Session Details</h2>
+                        <h2 className="text-xl font-bold text-gray-900">
+                            Session Details - {data?.session.exam_title || 'Loading...'}
+                        </h2>
                         <p className="text-sm text-gray-500">ID: {sessionId}</p>
                     </div>
                     <button
@@ -72,9 +74,9 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ sessionI
                                 </div>
                                 <div className="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
                                     <div className="text-sm text-gray-500 mb-1">Total Violations</div>
-                                    <div className="text-2xl font-bold text-gray-900">{data.total_violations}</div>
+                                    <div className="text-2xl font-bold text-gray-900">{data.violations.length}</div>
                                     <div className="text-xs text-gray-500 mt-1">
-                                        {data.violations_by_severity.critical} Critical • {data.violations_by_severity.high + data.violations_by_severity.medium} Warning
+                                        {data.violations.filter((v: any) => v.severity === 'critical').length} Critical • {data.violations.filter((v: any) => v.severity !== 'critical').length} Warning
                                     </div>
                                 </div>
                                 <div className="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
@@ -127,7 +129,7 @@ export const SessionDetailModal: React.FC<SessionDetailModalProps> = ({ sessionI
                                     </div>
                                 ) : (
                                     <div className="relative border-l-2 border-gray-200 ml-3 space-y-6">
-                                        {data.violations.map((violation, idx) => (
+                                        {data.violations.map((violation: any, idx: number) => (
                                             <div key={idx} className="ml-6 relative">
                                                 <div className={`absolute -left-[31px] top-0 w-4 h-4 rounded-full border-2 bg-white ${violation.severity === 'critical' ? 'border-red-500' : 'border-yellow-500'
                                                     }`} />

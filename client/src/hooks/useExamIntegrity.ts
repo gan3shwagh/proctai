@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 
 interface ExamIntegrityOptions {
-    onViolation: (type: 'TAB_SWITCH' | 'FULLSCREEN_EXIT' | 'FOCUS_LOST') => void;
+    onViolation: (type: 'TAB_SWITCH' | 'FULLSCREEN_EXIT' | 'FOCUS_LOST', confidence?: number) => void;
 }
 
 export const useExamIntegrity = ({ onViolation }: ExamIntegrityOptions) => {
@@ -22,7 +22,7 @@ export const useExamIntegrity = ({ onViolation }: ExamIntegrityOptions) => {
         const handleVisibilityChange = () => {
             if (document.hidden) {
                 setIsTabActive(false);
-                onViolation('TAB_SWITCH');
+                onViolation('TAB_SWITCH', 1.0);
             } else {
                 setIsTabActive(true);
             }
@@ -30,7 +30,7 @@ export const useExamIntegrity = ({ onViolation }: ExamIntegrityOptions) => {
 
         const handleWindowBlur = () => {
             setIsTabActive(false);
-            onViolation('FOCUS_LOST');
+            onViolation('FOCUS_LOST', 1.0);
         };
 
         const handleWindowFocus = () => {
@@ -40,7 +40,7 @@ export const useExamIntegrity = ({ onViolation }: ExamIntegrityOptions) => {
         const handleFullscreenChange = () => {
             if (!document.fullscreenElement) {
                 setIsFullscreen(false);
-                onViolation('FULLSCREEN_EXIT');
+                onViolation('FULLSCREEN_EXIT', 1.0);
             } else {
                 setIsFullscreen(true);
             }

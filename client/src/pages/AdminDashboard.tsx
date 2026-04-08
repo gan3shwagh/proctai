@@ -1,240 +1,142 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
-import { InstructorSidebar } from '../components/InstructorSidebar';
+// import { AdminLayout } from '../components/AdminLayout';
 import {
-    Loader2, AlertTriangle, Clock, CheckCircle, LogOut, User,
-    Activity, Shield, Users, Building2, Calendar, Bell, Server,
-    Eye, FileText, BarChart3
+    Loader2, Clock, LogOut, User,
+    Activity, Shield, Users, Calendar, Bell, Server,
+    Eye, FileText, BarChart3, Send
 } from 'lucide-react';
-import { sessionApi, examApi } from '../services/api';
+import { SendNotificationModal } from '../components/SendNotificationModal';
+import { NotificationBell } from '../components/NotificationBell';
 
-interface DashboardStats {
-    totalExamsToday: number;
-    totalExamsThisWeek: number;
-    totalExamsThisMonth: number;
-    liveExams: number;
-    studentsBeingProctored: number;
-    flaggedIncidentsToday: number;
-    totalInstitutions: number;
-    totalUsers: number;
-    totalExamsConducted: number;
-    systemHealth: 'healthy' | 'warning' | 'critical';
-}
+import { useQuery } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
 
-interface UpcomingExam {
-    id: string;
-    title: string;
-    scheduled_at: string;
-    duration_minutes: number;
-    student_count: number;
-    proctoring_type: string;
-}
 
-interface FlaggedIncident {
-    id: string;
-    session_id: string;
-    student_name: string;
-    exam_title: string;
-    violation_type: string;
-    severity: string;
-    timestamp: string;
-}
+
+
+
 
 export const AdminDashboard: React.FC = () => {
     const navigate = useNavigate();
     const { user, signOut } = useAuth();
-    const [stats, setStats] = useState<DashboardStats | null>(null);
-    const [upcomingExams, setUpcomingExams] = useState<UpcomingExam[]>([]);
-    const [flaggedIncidents, setFlaggedIncidents] = useState<FlaggedIncident[]>([]);
-    const [notifications, setNotifications] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [userRole, setUserRole] = useState<string>('');
+    const [showNotificationModal, setShowNotificationModal] = useState(false);
 
-    useEffect(() => {
-        const checkRole = async () => {
-            const demoUser = localStorage.getItem('demo_user');
-            if (demoUser) {
-                const parsed = JSON.parse(demoUser);
-                setUserRole(parsed.role || 'admin');
-                return;
-            }
-            if (user) {
-                const { data } = await supabase
-                    .from('user_profiles')
-                    .select('role')
-                    .eq('user_id', user.id)
-                    .single();
-                if (data) setUserRole(data.role || 'admin');
-            }
-        };
-        checkRole();
-    }, [user]);
-
-    useEffect(() => {
-        fetchDashboardData();
-        const interval = setInterval(fetchDashboardData, 30000); // Refresh every 30 seconds
-        return () => clearInterval(interval);
-    }, []);
-
-    const fetchDashboardData = async () => {
-        try {
-            setLoading(true);
-
-            // Fetch all sessions and exams
-            const [sessions, exams] = await Promise.all([
-                sessionApi.getAll(),
-                examApi.getAll()
-            ]);
-
-            const now = new Date();
-            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
-            const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
-
-            // Calculate stats
-            const totalExamsToday = exams.filter(e => {
-                const created = new Date(e.created_at);
-                return created >= today;
-            }).length;
-
-            const totalExamsThisWeek = exams.filter(e => {
-                const created = new Date(e.created_at);
-                return created >= weekAgo;
-            }).length;
-
-            const totalExamsThisMonth = exams.filter(e => {
-                const created = new Date(e.created_at);
-                return created >= monthAgo;
-            }).length;
-
-            const liveExams = sessions.filter(s => s.status === 'in_progress').length;
-            const studentsBeingProctored = liveExams;
-
-            // Get flagged incidents (critical violations from today)
-            const criticalViolations = sessions
-                .filter(s => s.violation_count > 0 && s.status === 'in_progress')
-                .length;
-
-            // Fetch institutions and users count
-            const { data: institutions } = await supabase
-                .from('institutes')
-                .select('id', { count: 'exact' });
-
-            const { data: users } = await supabase
-                .from('user_profiles')
-                .select('id', { count: 'exact' });
-
-            // Fetch violations for flagged incidents
-            const { data: violations } = await supabase
-                .from('violations')
-                .select('*, exam_sessions(*, exams(title)), user_profiles(name)')
-                .eq('severity', 'critical')
-                .gte('timestamp', today.toISOString())
-                .order('timestamp', { ascending: false })
-                .limit(10);
-
-            setStats({
-                totalExamsToday,
-                totalExamsThisWeek,
-                totalExamsThisMonth,
-                liveExams,
-                studentsBeingProctored,
-                flaggedIncidentsToday: criticalViolations,
-                totalInstitutions: institutions?.length || 0,
-                totalUsers: users?.length || 0,
-                totalExamsConducted: sessions.filter(s => s.status === 'completed').length,
-                systemHealth: 'healthy'
-            });
-
-            // Set upcoming exams (mock data for now)
-            setUpcomingExams(exams.slice(0, 5).map(exam => ({
-                id: exam.id,
-                title: exam.title,
-                scheduled_at: new Date(Date.now() + Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
-                duration_minutes: exam.duration_minutes,
-                student_count: Math.floor(Math.random() * 50) + 10,
-                proctoring_type: 'AI Proctoring'
-            })));
-
-            // Set flagged incidents
-            if (violations) {
-                setFlaggedIncidents(violations.map((v: any) => ({
-                    id: v.id,
-                    session_id: v.session_id,
-                    student_name: v.user_profiles?.name || 'Unknown',
-                    exam_title: v.exam_sessions?.exams?.title || 'Unknown Exam',
-                    violation_type: v.type,
-                    severity: v.severity,
-                    timestamp: v.timestamp
-                })));
-            }
-
-            // Mock notifications
-            setNotifications([
-                { id: 1, type: 'warning', message: '3 exams scheduled for tomorrow need proctor assignment', time: '5m ago' },
-                { id: 2, type: 'info', message: 'System update available', time: '1h ago' },
-                { id: 3, type: 'success', message: 'New institution registered', time: '2h ago' }
-            ]);
-
-        } catch (err) {
-            console.error('Error fetching dashboard data:', err);
-        } finally {
-            setLoading(false);
-        }
+    // Use Convex queries for real-time data
+    const allExams = useQuery(api.exams.getAll, {}) || [];
+    const allSessions = useQuery(api.sessions.getAll, {}) || [];
+    const allUsers = useQuery(api.users.getAll, {}) || [];
+    const insights = useQuery(api.analytics.getAdminInsights, {}) || {
+        activityTrend: [],
+        integrityTrend: [],
+        distribution: [],
+        summary: { thisWeekCount: 0, growth: 0, averageIntegrity: 100 }
     };
+
+
+    // Calculate stats from real-time data
+    const stats = useMemo(() => {
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+        const totalExamsToday = allExams.filter((e: any) => {
+            const created = new Date(e.created_at);
+            return created >= today;
+        }).length;
+
+        const totalExamsThisWeek = allExams.filter((e: any) => {
+            const created = new Date(e.created_at);
+            return created >= weekAgo;
+        }).length;
+
+        const totalExamsThisMonth = allExams.filter((e: any) => {
+            const created = new Date(e.created_at);
+            return created >= monthAgo;
+        }).length;
+
+        const liveExams = allSessions.filter((s: any) => s.status === 'in_progress' || s.status === 'active').length;
+
+        return {
+            totalExamsToday,
+            totalExamsThisWeek,
+            totalExamsThisMonth,
+            liveExams,
+            studentsBeingProctored: liveExams,
+            totalUsers: allUsers.length,
+            totalExamsConducted: allSessions.filter((s: any) => s.status === 'completed').length,
+            systemHealth: 'healthy' as const
+        };
+    }, [allExams, allSessions, allUsers]);
+
+    // Calculate upcoming exams from real-time data
+    const upcomingExams = useMemo(() => {
+        const activeExams = allExams.filter((e: any) => e.is_active).slice(0, 5);
+        return activeExams.map((exam: any) => ({
+            id: exam._id || exam.id,
+            title: exam.title,
+            scheduled_at: exam.created_at,
+            duration_minutes: exam.duration_minutes,
+            student_count: allSessions.filter((s: any) => (s.exam_id === exam._id || s.exam_id === exam.id)).length,
+            proctoring_type: 'AI Proctoring'
+        }));
+    }, [allExams, allSessions]);
+
+    const loading = allExams === undefined || allSessions === undefined;
+
 
     const handleLogout = async () => {
         await signOut();
         navigate('/login');
     };
 
+    const notifications: any[] = []; // Notifications can be added later
+
     if (loading) {
         return (
-            <div className="flex min-h-screen bg-gray-50">
-                <InstructorSidebar userRole={userRole} />
-                <div className="flex-1 flex items-center justify-center">
-                    <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
-                </div>
+            <div className="flex-1 flex items-center justify-center p-8">
+                <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
             </div>
         );
     }
 
     return (
-        <div className="flex min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-            <InstructorSidebar userRole={userRole} />
-
+        <div className="flex h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden transition-colors duration-200">
             <div className="flex-1 overflow-auto">
                 {/* Header */}
-                <header className="bg-white border-b border-gray-200 shadow-sm sticky top-0 z-10">
-                    <div className="px-6 py-4">
+                <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-0 z-10 transition-colors duration-200">
+                    <div className="py-4 pr-6 pl-6">
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 bg-blue-100 rounded-lg">
                                     <Shield className="w-6 h-6 text-blue-600" />
                                 </div>
                                 <div>
-                                    <h1 className="text-2xl font-bold text-gray-900">Admin Dashboard</h1>
-                                    <p className="text-sm text-gray-500">Comprehensive overview of your proctoring system</p>
+                                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                                        Admin Dashboard
+                                    </h1>
+                                    <p className="text-sm text-gray-500 dark:text-gray-300">Comprehensive overview of your proctoring system</p>
                                 </div>
                             </div>
                             <div className="flex items-center gap-4">
-                                <div className="relative">
-                                    <Bell className="w-5 h-5 text-gray-600 cursor-pointer hover:text-gray-900" />
-                                    {notifications.length > 0 && (
-                                        <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-xs text-white flex items-center justify-center">
-                                            {notifications.length}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 rounded-lg">
-                                    <User className="w-4 h-4 text-gray-600" />
-                                    <span className="text-sm text-gray-700">{user?.email || 'Admin'}</span>
+                                <button
+                                    onClick={() => setShowNotificationModal(true)}
+                                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                                    title="Send Notification"
+                                >
+                                    <Send className="w-4 h-4" />
+                                    <span className="text-sm font-medium">Send Notification</span>
+                                </button>
+                                <NotificationBell />
+                                <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded-lg transition-colors">
+                                    <User className="w-4 h-4 text-gray-600 dark:text-gray-200" />
+                                    <span className="text-sm text-gray-700 dark:text-gray-100">{user?.email || 'Admin'}</span>
                                 </div>
                                 <button
                                     onClick={handleLogout}
-                                    className="flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                                    className="flex items-center gap-2 px-3 py-2 text-sm text-gray-600 dark:text-gray-200 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                                 >
                                     <LogOut className="w-4 h-4" />
                                     Logout
@@ -247,7 +149,7 @@ export const AdminDashboard: React.FC = () => {
                 <div className="p-6">
                     <div className="max-w-7xl mx-auto space-y-6">
                         {/* Quick Stats Row */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                             <StatCard
                                 title="Exams Today"
                                 value={stats?.totalExamsToday || 0}
@@ -266,14 +168,6 @@ export const AdminDashboard: React.FC = () => {
                                 pulse={!!(stats?.liveExams && stats.liveExams > 0)}
                             />
                             <StatCard
-                                title="Flagged Today"
-                                value={stats?.flaggedIncidentsToday || 0}
-                                icon={AlertTriangle}
-                                iconColor="text-red-600"
-                                iconBg="bg-red-100"
-                                trend="Critical incidents"
-                            />
-                            <StatCard
                                 title="System Health"
                                 value={stats?.systemHealth === 'healthy' ? '100%' : '75%'}
                                 icon={Server}
@@ -288,9 +182,9 @@ export const AdminDashboard: React.FC = () => {
                             {/* Left Column - Exams Overview */}
                             <div className="lg:col-span-2 space-y-6">
                                 {/* Exams Scheduled */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
+                                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 transition-colors duration-200">
                                     <div className="flex items-center justify-between mb-4">
-                                        <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                                        <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
                                             <Calendar className="w-5 h-5 text-blue-600" />
                                             Exams Scheduled
                                         </h2>
@@ -302,90 +196,48 @@ export const AdminDashboard: React.FC = () => {
                                         </button>
                                     </div>
                                     <div className="grid grid-cols-3 gap-4 mb-6">
-                                        <div className="text-center p-4 bg-blue-50 rounded-lg">
-                                            <div className="text-2xl font-bold text-blue-600">{stats?.totalExamsToday || 0}</div>
-                                            <div className="text-xs text-gray-600 mt-1">Today</div>
+                                        <div className="text-center p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg transition-colors">
+                                            <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{stats?.totalExamsToday || 0}</div>
+                                            <div className="text-xs text-gray-600 dark:text-gray-300 mt-1">Today</div>
                                         </div>
-                                        <div className="text-center p-4 bg-purple-50 rounded-lg">
-                                            <div className="text-2xl font-bold text-purple-600">{stats?.totalExamsThisWeek || 0}</div>
-                                            <div className="text-xs text-gray-600 mt-1">This Week</div>
+                                        <div className="text-center p-4 bg-purple-50 dark:bg-purple-900/20 rounded-lg transition-colors">
+                                            <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">{stats?.totalExamsThisWeek || 0}</div>
+                                            <div className="text-xs text-gray-600 dark:text-gray-300 mt-1">This Week</div>
                                         </div>
-                                        <div className="text-center p-4 bg-indigo-50 rounded-lg">
-                                            <div className="text-2xl font-bold text-indigo-600">{stats?.totalExamsThisMonth || 0}</div>
-                                            <div className="text-xs text-gray-600 mt-1">This Month</div>
+                                        <div className="text-center p-4 bg-indigo-50 dark:bg-indigo-900/20 rounded-lg transition-colors">
+                                            <div className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{stats?.totalExamsThisMonth || 0}</div>
+                                            <div className="text-xs text-gray-600 dark:text-gray-300 mt-1">This Month</div>
                                         </div>
                                     </div>
                                 </div>
 
                                 {/* Upcoming Exams */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
-                                    <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 transition-colors duration-200">
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
                                         <Clock className="w-5 h-5 text-orange-600" />
                                         Upcoming Exams
                                     </h2>
                                     <div className="space-y-3">
                                         {upcomingExams.length === 0 ? (
-                                            <p className="text-gray-500 text-sm text-center py-4">No upcoming exams</p>
+                                            <p className="text-gray-500 dark:text-gray-300 text-sm text-center py-4">No upcoming exams</p>
                                         ) : (
                                             upcomingExams.map((exam) => (
                                                 <div
                                                     key={exam.id}
-                                                    className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-gray-100 cursor-pointer transition-colors"
-                                                    onClick={() => navigate(`/admin/exams/${exam.id}`)}
+                                                    className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer transition-colors"
+                                                    onClick={() => {
+                                                        navigate(`/admin/monitor/${exam.id}`);
+                                                    }}
                                                 >
                                                     <div className="flex-1">
-                                                        <div className="font-semibold text-gray-900">{exam.title}</div>
-                                                        <div className="text-xs text-gray-500 mt-1">
+                                                        <div className="font-semibold text-gray-900 dark:text-white">{exam.title}</div>
+                                                        <div className="text-xs text-gray-500 dark:text-gray-300 mt-1">
                                                             {new Date(exam.scheduled_at).toLocaleString()} • {exam.duration_minutes} mins • {exam.student_count} students
                                                         </div>
                                                     </div>
-                                                    <div className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded">
+                                                    <div className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-medium rounded">
                                                         {exam.proctoring_type}
                                                     </div>
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Flagged Incidents */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
-                                    <div className="flex items-center justify-between mb-4">
-                                        <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                                            <AlertTriangle className="w-5 h-5 text-red-600" />
-                                            Flagged Incidents (Today)
-                                        </h2>
-                                        <button
-                                            onClick={() => navigate('/admin/violations')}
-                                            className="text-sm text-blue-600 hover:text-blue-700 font-medium"
-                                        >
-                                            View All →
-                                        </button>
-                                    </div>
-                                    <div className="space-y-3">
-                                        {flaggedIncidents.length === 0 ? (
-                                            <div className="text-center py-8">
-                                                <CheckCircle className="w-12 h-12 text-green-500 mx-auto mb-2 opacity-50" />
-                                                <p className="text-gray-500 text-sm">No flagged incidents today</p>
-                                            </div>
-                                        ) : (
-                                            flaggedIncidents.map((incident) => (
-                                                <div
-                                                    key={incident.id}
-                                                    className="flex items-start gap-3 p-3 bg-red-50 border border-red-200 rounded-lg cursor-pointer hover:bg-red-100 transition-colors"
-                                                    onClick={() => navigate(`/admin/sessions/${incident.session_id}`)}
-                                                >
-                                                    <AlertTriangle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
-                                                    <div className="flex-1">
-                                                        <div className="font-semibold text-gray-900">{incident.student_name}</div>
-                                                        <div className="text-sm text-gray-600">{incident.exam_title}</div>
-                                                        <div className="text-xs text-gray-500 mt-1">
-                                                            {incident.violation_type} • {new Date(incident.timestamp).toLocaleTimeString()}
-                                                        </div>
-                                                    </div>
-                                                    <span className="px-2 py-1 bg-red-600 text-white text-xs font-bold rounded">
-                                                        {incident.severity}
-                                                    </span>
                                                 </div>
                                             ))
                                         )}
@@ -396,44 +248,73 @@ export const AdminDashboard: React.FC = () => {
                             {/* Right Column - Quick Stats & Notifications */}
                             <div className="space-y-6">
                                 {/* Quick Stats */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
-                                    <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 transition-colors duration-200">
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
                                         <BarChart3 className="w-5 h-5 text-purple-600" />
                                         Quick Stats
                                     </h2>
                                     <div className="space-y-4">
-                                        <StatRow icon={Building2} label="Institutions" value={stats?.totalInstitutions || 0} />
                                         <StatRow icon={Users} label="Total Users" value={stats?.totalUsers || 0} />
                                         <StatRow icon={FileText} label="Exams Conducted" value={stats?.totalExamsConducted || 0} />
                                         <StatRow icon={Eye} label="Live Proctoring" value={stats?.liveExams || 0} />
                                     </div>
                                 </div>
 
+                                {/* Narrative Insights Panel */}
+                                <div className="bg-gradient-to-br from-indigo-600 to-purple-700 rounded-xl shadow-lg p-6 text-white relative overflow-hidden">
+                                    <div className="absolute top-0 right-0 p-4 opacity-10">
+                                        <Shield className="w-24 h-24" />
+                                    </div>
+                                    <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+                                        <Activity className="w-5 h-5" />
+                                        AI Summary
+                                    </h2>
+                                    <div className="space-y-4 relative z-10">
+                                        <div className="p-3 bg-white/10 rounded-lg backdrop-blur-sm border border-white/10">
+                                            <p className="text-sm font-medium">
+                                                Exam integrity is maintaining a solid <span className="font-bold underline">{insights.summary.averageIntegrity}%</span> average this week.
+                                            </p>
+                                        </div>
+                                        <div className="p-3 bg-white/10 rounded-lg backdrop-blur-sm border border-white/10">
+                                            <p className="text-sm font-medium">
+                                                Activity has {insights.summary.growth >= 0 ? 'increased' : 'decreased'} by <span className="font-bold">{Math.abs(insights.summary.growth)}%</span> compared to last week.
+                                            </p>
+                                        </div>
+                                        <div className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-60 mt-4 text-center">
+                                            Automated Analytics Nominal
+                                        </div>
+                                    </div>
+                                </div>
+
                                 {/* Notifications */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
-                                    <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 transition-colors duration-200">
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
                                         <Bell className="w-5 h-5 text-yellow-600" />
                                         Notifications
                                     </h2>
                                     <div className="space-y-3">
-                                        {notifications.map((notif) => (
-                                            <div
-                                                key={notif.id}
-                                                className={`p-3 rounded-lg border ${notif.type === 'warning' ? 'bg-yellow-50 border-yellow-200' :
-                                                        notif.type === 'info' ? 'bg-blue-50 border-blue-200' :
-                                                            'bg-green-50 border-green-200'
-                                                    }`}
-                                            >
-                                                <div className="text-sm text-gray-900">{notif.message}</div>
-                                                <div className="text-xs text-gray-500 mt-1">{notif.time}</div>
-                                            </div>
-                                        ))}
+                                        {notifications.length === 0 ? (
+                                            <p className="text-gray-500 dark:text-gray-300 text-sm text-center py-4">No notifications</p>
+                                        ) : (
+                                            notifications.map((notif) => (
+                                                <div
+                                                    key={notif.id}
+                                                    className={`p-3 rounded-lg border ${notif.type === 'warning' ? 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800' :
+                                                        notif.type === 'info' ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800' :
+                                                            'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
+                                                        }`}
+                                                >
+                                                    <div className="text-sm text-gray-900 dark:text-gray-100">{notif.message}</div>
+                                                    <div className="text-xs text-gray-500 dark:text-gray-300 mt-1">{notif.time}                                                </div>
+                                                </div>
+                                            ))
+                                        )}
                                     </div>
                                 </div>
 
                                 {/* System Health */}
-                                <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6">
-                                    <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                                <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 transition-colors duration-200">
+                                    <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
                                         <Server className="w-5 h-5 text-green-600" />
                                         System Health
                                     </h2>
@@ -450,9 +331,15 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                 </div>
             </div>
+
+            <SendNotificationModal
+                isOpen={showNotificationModal}
+                onClose={() => setShowNotificationModal(false)}
+            />
         </div>
     );
 };
+
 
 interface StatCardProps {
     title: string;
@@ -465,15 +352,15 @@ interface StatCardProps {
 }
 
 const StatCard: React.FC<StatCardProps> = ({ title, value, icon: Icon, iconColor, iconBg, trend, pulse }) => (
-    <div className="bg-white rounded-xl shadow-md border border-gray-100 p-6 hover:shadow-lg transition-shadow">
+    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md border border-gray-100 dark:border-gray-700 p-6 hover:shadow-lg transition-all duration-200">
         <div className="flex items-center justify-between mb-4">
             <div className={`p-3 ${iconBg} rounded-lg`}>
                 <Icon className={`w-6 h-6 ${iconColor} ${pulse ? 'animate-pulse' : ''}`} />
             </div>
         </div>
-        <div className="text-sm text-gray-500 mb-1 font-medium">{title}</div>
-        <div className="text-3xl font-bold text-gray-900 mb-1">{value}</div>
-        {trend && <div className="text-xs text-gray-400">{trend}</div>}
+        <div className="text-sm text-gray-500 dark:text-gray-300 mb-1 font-medium">{title}</div>
+        <div className="text-3xl font-bold text-gray-900 dark:text-white mb-1">{value}</div>
+        {trend && <div className="text-xs text-gray-400 dark:text-gray-300">{trend}</div>}
     </div>
 );
 
@@ -486,10 +373,10 @@ interface StatRowProps {
 const StatRow: React.FC<StatRowProps> = ({ icon: Icon, label, value }) => (
     <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-            <Icon className="w-4 h-4 text-gray-400" />
-            <span className="text-sm text-gray-600">{label}</span>
+            <Icon className="w-4 h-4 text-gray-400 dark:text-gray-400" />
+            <span className="text-sm text-gray-600 dark:text-gray-300">{label}</span>
         </div>
-        <span className="text-lg font-bold text-gray-900">{value}</span>
+        <span className="text-lg font-bold text-gray-900 dark:text-white">{value}</span>
     </div>
 );
 
@@ -500,21 +387,86 @@ interface HealthItemProps {
 
 const HealthItem: React.FC<HealthItemProps> = ({ label, status }) => (
     <div className="flex items-center justify-between">
-        <span className="text-sm text-gray-600">{label}</span>
+        <span className="text-sm text-gray-600 dark:text-gray-300">{label}</span>
         <div className="flex items-center gap-2">
             <div className={`w-2 h-2 rounded-full ${status === 'operational' ? 'bg-green-500' :
-                    status === 'warning' ? 'bg-yellow-500' :
-                        'bg-red-500'
+                status === 'warning' ? 'bg-yellow-500' :
+                    'bg-red-500'
                 }`} />
             <span className={`text-xs font-medium ${status === 'operational' ? 'text-green-600' :
-                    status === 'warning' ? 'text-yellow-600' :
-                        'text-red-600'
+                status === 'warning' ? 'text-yellow-600' :
+                    'text-red-600'
                 }`}>
                 {status === 'operational' ? 'Operational' : status}
             </span>
         </div>
     </div>
 );
+// SVG Chart Components
+const IntegrityTrendChart: React.FC<{ data: any[] }> = ({ data }) => {
+    if (!data.length) return <div className="h-full flex items-center justify-center text-gray-400">No data</div>;
+
+    const maxScore = 100;
+    const points = data.map((item, i) => {
+        const x = (i / (data.length - 1)) * 100;
+        const y = 100 - (item.score / maxScore) * 100;
+        return `${x},${y}`;
+    }).join(' ');
+
+    return (
+        <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible" preserveAspectRatio="none">
+            <defs>
+                <linearGradient id="lineGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.3" />
+                    <stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+                </linearGradient>
+            </defs>
+            <path
+                d={`M 0,100 L ${points} L 100,100 Z`}
+                fill="url(#lineGrad)"
+                stroke="none"
+            />
+            <polyline
+                fill="none"
+                stroke="#6366f1"
+                strokeWidth="2"
+                points={points}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+        </svg>
+    );
+};
+
+const SessionActivityChart: React.FC<{ data: any[] }> = ({ data }) => {
+    if (!data.length) return <div className="h-full flex items-center justify-center text-gray-400">No data</div>;
+
+    const maxCount = Math.max(...data.map(d => d.count), 5);
+    const barWidth = 10;
+    const gap = (100 - (data.length * barWidth)) / (data.length - 1);
+
+    return (
+        <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible" preserveAspectRatio="none">
+            {data.map((item, i) => {
+                const h = (item.count / maxCount) * 80 + 5;
+                const x = i * (barWidth + gap);
+                return (
+                    <rect
+                        key={i}
+                        x={x}
+                        y={100 - h}
+                        width={barWidth}
+                        height={h}
+                        fill="#10b981"
+                        rx="2"
+                        className="transition-all duration-500"
+                    />
+                );
+            })}
+        </svg>
+    );
+};
+
 
 
 

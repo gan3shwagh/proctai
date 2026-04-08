@@ -1,57 +1,82 @@
-import express from 'express';
-import cors from 'cors';
 import dotenv from 'dotenv';
-import path from 'path';
-import examsRouter from './routes/exams';
-import violationsRouter from './routes/violations';
-import sessionsRouter from './routes/sessions';
-import examManagementRouter from './routes/exam-management';
-import institutesRouter from './routes/institutes';
-import profileRouter from './routes/profile';
-import usersRouter from './routes/users';
-import adminInstitutesRouter from './routes/admin-institutes';
-
 dotenv.config();
 
+const isProd = process.env.NODE_ENV === 'production';
+
+import express from 'express';
 import { createServer } from 'http';
+import { Server } from 'socket.io';
+import cors from 'cors';
+import path from 'path';
 import { initSocket } from './socket';
+import sfuRouter from './routes/sfu';
+import violationsRouter from './routes/violations';
+import profileRouter from './routes/profile';
+import { initMediasoup } from './services/mediasoup-service';
+import { initEventBus } from './services/event-bus';
+import { validateEnv } from './lib/validateEnv';
+
+validateEnv();
 
 const app = express();
 const httpServer = createServer(app);
-const PORT = process.env.PORT || 3000;
-
-// Initialize Socket.io
-initSocket(httpServer);
+const io = new Server(httpServer, {
+  cors: {
+    origin: process.env.CORS_ORIGIN || '*',
+    methods: ['GET', 'POST'],
+  },
+});
 
 // Middleware
-app.use(cors());
-app.use(express.json({ limit: '50mb' })); // Increased limit for base64 images
-
-// Routes
-app.use('/api/exams', examsRouter);
-app.use('/api/exam-management', examManagementRouter);
-app.use('/api/violations', violationsRouter);
-app.use('/api/sessions', sessionsRouter);
-app.use('/api/institutes', institutesRouter);
-app.use('/api/profile', profileRouter);
-app.use('/api/users', usersRouter);
-app.use('/api/admin', adminInstitutesRouter);
+app.use(cors({ origin: process.env.CORS_ORIGIN || '*', credentials: true }));
+app.use(express.json({ limit: '10mb' }));
 
 // Health check
-app.get('/health', (req, res) => {
-    res.json({ status: 'ok' });
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, timestamp: new Date().toISOString(), env: isProd ? 'production' : 'development' });
 });
 
-// Serve static files from the client dist directory
-const clientDistPath = path.join(__dirname, '../../client/dist');
-app.use(express.static(clientDistPath));
+// API Routes (before static)
+app.use('/api/sfu', sfuRouter);
+app.use('/api/violations', violationsRouter);
+app.use('/api/profile', profileRouter);
 
-// Handle React routing, return all requests to React app
-app.get(/(.*)/, (req, res) => {
-    res.sendFile(path.join(clientDistPath, 'index.html'));
+// Serve client in production (unified deployment)
+const clientDist = path.join(process.cwd(), 'client/dist');
+if (isProd) {
+  app.use(express.static(clientDist, { maxAge: '1d' }));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+} else {
+  app.get('/', (_req, res) => {
+    res.send('Proctoring System Server is running');
+  });
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+}
+
+// Error handler
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[server] Error:', err);
+  res.status(500).json({ error: err?.message || 'Internal server error' });
 });
 
-httpServer.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+async function start() {
+  try {
+    await initMediasoup();
+    await initEventBus();
+    initSocket(io);
 
+    const PORT = Number(process.env.PORT) || 4000;
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on port ${PORT} (0.0.0.0)`);
+    });
+  } catch (err) {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  }
+}
+
+start();

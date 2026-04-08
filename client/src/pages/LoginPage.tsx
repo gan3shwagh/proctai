@@ -16,26 +16,31 @@ export const LoginPage: React.FC = () => {
         setError(null);
         setLoading(true);
 
-        // Demo mode: Allow hardcoded admin login
-        if (email === 'admin' && password === '123') {
-            // Create a mock user session for demo
-            localStorage.setItem('demo_user', JSON.stringify({
-                id: 'demo-admin-id',
-                email: 'admin@demo.com',
-                role: 'admin'
-            }));
-            // Trigger auth context update by reloading
-            window.location.href = '/admin/dashboard';
-            return;
-        }
-
         const { error } = await signIn(email, password);
 
         if (error) {
-            setError(error.message);
+            setError(error);
             setLoading(false);
         } else {
-            navigate('/');
+            try {
+                // Get user from local storage since AuthContext sets it
+                const userStr = localStorage.getItem('proctai_user');
+                if (userStr) {
+                    const user = JSON.parse(userStr);
+                    if (user.role === 'admin') {
+                        navigate('/admin/dashboard');
+                    } else if (user.role === 'instructor') {
+                        navigate('/proctor/dashboard');
+                    } else {
+                        navigate('/');
+                    }
+                } else {
+                    navigate('/');
+                }
+            } catch (err) {
+                console.error('Redirect error:', err);
+                navigate('/');
+            }
         }
     };
 
@@ -60,16 +65,16 @@ export const LoginPage: React.FC = () => {
                 <form onSubmit={handleSubmit} className="space-y-6">
                     <div>
                         <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-2">
-                            Email or Username
+                            Email Address
                         </label>
                         <input
                             id="email"
-                            type="text"
+                            type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             required
                             className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors"
-                            placeholder="admin or you@example.com"
+                            placeholder="you@example.com"
                         />
                     </div>
 

@@ -1,8 +1,10 @@
 import React, { useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
 import { Loader2, AlertCircle, UserPlus, Camera, Building2, GitBranch } from 'lucide-react';
+import { useQuery } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
+import type { Id } from '../../../convex/_generated/dataModel';
 
 export const SignupPage: React.FC = () => {
     const navigate = useNavigate();
@@ -18,49 +20,19 @@ export const SignupPage: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Institute and Branch state
-    const [institutes, setInstitutes] = useState<any[]>([]);
-    const [branches, setBranches] = useState<any[]>([]);
+    // Institute and Branch state (managed by Convex)
     const [selectedInstitute, setSelectedInstitute] = useState('');
     const [selectedBranch, setSelectedBranch] = useState('');
 
-    React.useEffect(() => {
-        fetchInstitutes();
-    }, []);
+    const institutes = useQuery(api.institutes.getAll) || [];
+    const branches = useQuery(
+        api.institutes.getAllBranches,
+        (selectedInstitute ? { institute_id: selectedInstitute as Id<'institutes'> } : 'skip') as any
+    ) || [];
 
-    const fetchInstitutes = async () => {
-        try {
-            const { data, error } = await supabase
-                .from('institutes')
-                .select('*')
-                .order('name');
-
-            if (error) throw error;
-            setInstitutes(data || []);
-        } catch (err) {
-            console.error('Error fetching institutes:', err);
-        }
-    };
-
-    const handleInstituteChange = async (instituteId: string) => {
+    const handleInstituteChange = (instituteId: string) => {
         setSelectedInstitute(instituteId);
         setSelectedBranch('');
-        setBranches([]);
-
-        if (!instituteId) return;
-
-        try {
-            const { data, error } = await supabase
-                .from('branches')
-                .select('*')
-                .eq('institute_id', instituteId)
-                .order('name');
-
-            if (error) throw error;
-            setBranches(data || []);
-        } catch (err) {
-            console.error('Error fetching branches:', err);
-        }
     };
 
     const startCamera = async () => {
@@ -117,54 +89,20 @@ export const SignupPage: React.FC = () => {
         setLoading(true);
 
         try {
-            console.log('Attempting signup with:', { email, name });
-            const { error: signUpError, data } = await signUp(email, password, name);
+            const { error: signUpError } = await signUp(email, password, name, 'student', {
+                face_photo: facePhoto,
+                institute_id: selectedInstitute,
+                branch_id: selectedBranch
+            });
 
             if (signUpError) {
-                console.error('Signup error:', signUpError);
-                setError(signUpError.message);
+                setError(signUpError);
                 setLoading(false);
                 return;
-            }
-
-            // Check if email confirmation is required
-            if (data?.user && !data?.session) {
-                // Email confirmation required
-                setError('Please check your email to confirm your account before logging in.');
-                setLoading(false);
-                return;
-            }
-
-            // Get the newly created user
-            const { data: { user }, error: userError } = await supabase.auth.getUser();
-
-            if (userError) {
-                console.error('Get user error:', userError);
-                setError(userError.message);
-                setLoading(false);
-                return;
-            }
-
-            if (user) {
-                console.log('User created, saving photo...');
-                // Save face photo to user profile
-                const { error: photoError } = await supabase
-                    .from('user_profiles')
-                    .update({
-                        face_photo: facePhoto,
-                        institute_id: selectedInstitute,
-                        branch_id: selectedBranch
-                    })
-                    .eq('user_id', user.id);
-
-                if (photoError) {
-                    console.error('Error saving face photo:', photoError);
-                }
             }
 
             navigate('/');
         } catch (err) {
-            console.error('Unexpected error:', err);
             setError(err instanceof Error ? err.message : 'An unexpected error occurred');
             setLoading(false);
         }
@@ -266,8 +204,8 @@ export const SignupPage: React.FC = () => {
                                 className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors appearance-none bg-white"
                             >
                                 <option value="">Select Institute</option>
-                                {institutes.map((inst) => (
-                                    <option key={inst.id} value={inst.id}>
+                                {institutes.map((inst: any) => (
+                                    <option key={inst._id} value={inst._id}>
                                         {inst.name}
                                     </option>
                                 ))}
@@ -291,8 +229,8 @@ export const SignupPage: React.FC = () => {
                                 className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-colors appearance-none bg-white disabled:bg-gray-100 disabled:text-gray-400"
                             >
                                 <option value="">Select Branch</option>
-                                {branches.map((branch) => (
-                                    <option key={branch.id} value={branch.id}>
+                                {branches.map((branch: any) => (
+                                    <option key={branch._id} value={branch._id}>
                                         {branch.name}
                                     </option>
                                 ))}

@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
 import { Loader2 } from 'lucide-react';
 
 interface RoleProtectedRouteProps {
@@ -11,50 +10,8 @@ interface RoleProtectedRouteProps {
 
 export const RoleProtectedRoute: React.FC<RoleProtectedRouteProps> = ({ children, allowedRoles }) => {
     const { user, loading: authLoading } = useAuth();
-    const [userRole, setUserRole] = useState<string | null>(null);
-    const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchUserRole = async () => {
-            if (!user) {
-                setLoading(false);
-                return;
-            }
-
-            // Check if this is a demo user
-            const demoUser = localStorage.getItem('demo_user');
-            if (demoUser) {
-                const parsedDemoUser = JSON.parse(demoUser);
-                setUserRole(parsedDemoUser.role || 'admin');
-                setLoading(false);
-                return;
-            }
-
-            try {
-                const { data, error } = await supabase
-                    .from('user_profiles')
-                    .select('role')
-                    .eq('user_id', user.id)
-                    .single();
-
-                if (error) {
-                    console.error('Error fetching user role:', error);
-                    setUserRole('student'); // Default to student
-                } else {
-                    setUserRole(data?.role || 'student');
-                }
-            } catch (err) {
-                console.error('Unexpected error:', err);
-                setUserRole('student');
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchUserRole();
-    }, [user]);
-
-    if (authLoading || loading) {
+    if (authLoading) {
         return (
             <div className="min-h-screen bg-gray-50 flex items-center justify-center">
                 <div className="text-center">
@@ -69,7 +26,10 @@ export const RoleProtectedRoute: React.FC<RoleProtectedRouteProps> = ({ children
         return <Navigate to="/login" replace />;
     }
 
-    if (!userRole || !allowedRoles.includes(userRole)) {
+    // Use role directly from user object (already fetched from Convex)
+    const userRole = user.role || 'student';
+
+    if (!allowedRoles.includes(userRole)) {
         return (
             <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
                 <div className="bg-white rounded-xl shadow-lg p-8 max-w-md text-center">
@@ -80,7 +40,7 @@ export const RoleProtectedRoute: React.FC<RoleProtectedRouteProps> = ({ children
                     </div>
                     <h2 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h2>
                     <p className="text-gray-600 mb-6">
-                        You don't have permission to access this page. This area is restricted to instructors only.
+                        You don't have permission to access this page. This area is restricted to {allowedRoles.join(' or ')} only.
                     </p>
                     <button
                         onClick={() => window.location.href = '/'}

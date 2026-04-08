@@ -1,16 +1,26 @@
 import { useEffect, useState, useRef } from 'react';
 
 interface AudioMonitorOptions {
-    onViolation: () => void;
-    threshold?: number; // 0 to 255, default 50
+    onViolation: (confidence?: number) => void;
+    threshold?: number; // RMS threshold, default 0.05
 }
 
-export const useAudioMonitor = ({ onViolation, threshold = 15 }: AudioMonitorOptions) => {
+export const useAudioMonitor = ({ onViolation, threshold = 0.15 }: AudioMonitorOptions) => {
     const [isTalking, setIsTalking] = useState(false);
     const audioContextRef = useRef<AudioContext | null>(null);
     const analyserRef = useRef<AnalyserNode | null>(null);
     const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+    const filterRef = useRef<BiquadFilterNode | null>(null);
     const requestRef = useRef<number>(0);
+    const speechRunCount = useRef<number>(0);
+    const lastViolationTime = useRef<number>(0);
+
+    // For speaker counting - track voice activity patterns
+    const voiceActivityHistory = useRef<number[]>([]);
+    const VOICE_HISTORY_SIZE = 50; // Track last 50 samples (~1 second at 50fps)
+
+    const SILENCE_THRESHOLD_MS = 500; // 500ms of silence before stopping talking
+    const lastSpeakTime = useRef<number>(0);
 
     useEffect(() => {
         const startAudio = async () => {
@@ -20,58 +30,84 @@ export const useAudioMonitor = ({ onViolation, threshold = 15 }: AudioMonitorOpt
                 const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
                 const audioContext = new AudioContextClass();
 
-                // Resume context if suspended (browser policy)
                 if (audioContext.state === 'suspended') {
                     await audioContext.resume();
                 }
 
                 const analyser = audioContext.createAnalyser();
-                const source = audioContext.createMediaStreamSource(stream);
+                analyser.fftSize = 512;
 
-                source.connect(analyser);
-                analyser.fftSize = 256;
+                const filter = audioContext.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 1850;
+                filter.Q.value = 1.22;
+
+                const source = audioContext.createMediaStreamSource(stream);
+                source.connect(filter);
+                filter.connect(analyser);
 
                 audioContextRef.current = audioContext;
                 analyserRef.current = analyser;
                 sourceRef.current = source;
+                filterRef.current = filter;
 
                 const bufferLength = analyser.frequencyBinCount;
-                const dataArray = new Uint8Array(bufferLength);
+                const dataArray = new Float32Array(bufferLength);
 
-                const checkAudioLevel = () => {
+                const checkAudioActivity = () => {
                     if (!analyserRef.current) return;
 
-                    analyserRef.current.getByteFrequencyData(dataArray);
+                    analyserRef.current.getFloatTimeDomainData(dataArray);
 
-                    // Calculate average volume
-                    let sum = 0;
+                    let sumSquares = 0;
                     for (let i = 0; i < bufferLength; i++) {
-                        sum += dataArray[i];
+                        sumSquares += dataArray[i] * dataArray[i];
                     }
-                    const average = sum / bufferLength;
+                    const rms = Math.sqrt(sumSquares / bufferLength);
 
-                    // console.log("Audio Level:", average); // Debugging
+                    voiceActivityHistory.current.push(rms);
+                    if (voiceActivityHistory.current.length > VOICE_HISTORY_SIZE) {
+                        voiceActivityHistory.current.shift();
+                    }
 
-                    if (average > threshold) {
-                        setIsTalking(true);
-                        // Debounce violation logging could be handled here or in parent
-                        // For now, we'll just set state and let parent handle repeated calls if needed
-                        // But to avoid spamming, we might want a cooldown
+
+
+                    // Improved adaptive threshold calculation
+                    const avgNoise = voiceActivityHistory.current
+                        .slice(0, Math.floor(VOICE_HISTORY_SIZE * 0.5))
+                        .reduce((a, b) => a + b, 0) / Math.floor(VOICE_HISTORY_SIZE * 0.5);
+
+                    const adaptiveThreshold = Math.max(threshold, avgNoise * 2.5);
+
+                    // More accurate speech detection
+                    if (rms > adaptiveThreshold) {
+                        speechRunCount.current += 1;
+                        // Require sustained speech for 8 frames (~160ms at 50fps) before flagging
+                        if (speechRunCount.current > 8) {
+                            setIsTalking(true);
+                            lastSpeakTime.current = Date.now();
+                        }
                     } else {
-                        setIsTalking(false);
+                        // Reset counter gradually to avoid false negatives
+                        if (speechRunCount.current > 0) {
+                            speechRunCount.current = Math.max(0, speechRunCount.current - 2);
+                        }
+                        // Only stop talking if it's been silent for longer than SILENCE_THRESHOLD_MS
+                        if (Date.now() - lastSpeakTime.current > SILENCE_THRESHOLD_MS) {
+                            setIsTalking(false);
+                        }
                     }
 
-                    requestRef.current = requestAnimationFrame(checkAudioLevel);
+                    requestRef.current = requestAnimationFrame(checkAudioActivity);
                 };
 
-                checkAudioLevel();
+                checkAudioActivity();
 
             } catch (err) {
                 console.error("Error accessing microphone:", err);
             }
         };
 
-        // Add click listener to resume audio context if needed
         const handleUserInteraction = () => {
             if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
                 audioContextRef.current.resume();
@@ -83,27 +119,24 @@ export const useAudioMonitor = ({ onViolation, threshold = 15 }: AudioMonitorOpt
 
         return () => {
             document.removeEventListener('click', handleUserInteraction);
-            if (audioContextRef.current) {
-                audioContextRef.current.close();
-            }
-            if (sourceRef.current) {
-                sourceRef.current.disconnect();
-            }
+            if (audioContextRef.current) audioContextRef.current.close();
+            if (sourceRef.current) sourceRef.current.disconnect();
+            if (filterRef.current) filterRef.current.disconnect();
             cancelAnimationFrame(requestRef.current);
         };
     }, [threshold]);
 
-    // Trigger violation callback when isTalking becomes true
     useEffect(() => {
         if (isTalking) {
-            // Simple debounce/throttle logic could be added here
-            // For this MVP, we just call it. Parent should handle deduplication.
-            const timeout = setTimeout(() => {
-                onViolation();
-            }, 500); // Only trigger if sustained for 500ms? Or just trigger immediately.
-            // Let's trigger immediately but maybe throttle in parent.
-            // Actually, let's just call it.
-            return () => clearTimeout(timeout);
+            const handler = setTimeout(() => {
+                const now = Date.now();
+                if (now - lastViolationTime.current > 5000) { // Throttle audio violations to once every 5s
+                    lastViolationTime.current = now;
+                    console.log("[useAudioMonitor] Sustained speech detected, triggering violation");
+                    onViolation(1.0);
+                }
+            }, 1500); // 1.5s of sustained speech before triggering violation
+            return () => clearTimeout(handler);
         }
     }, [isTalking, onViolation]);
 

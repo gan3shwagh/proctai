@@ -1,68 +1,78 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { 
-    Home, History, BarChart3, User, Calendar, Bell, 
-    Settings, type LucideIcon 
+import { useAuth } from '../contexts/AuthContext';
+import {
+    LayoutDashboard,
+    Calendar,
+    BarChart3,
+    ShieldCheck
 } from 'lucide-react';
-
-interface NavItem {
-    name: string;
-    path: string;
-    icon: LucideIcon;
-    badge?: number;
-}
-
-const navItems: NavItem[] = [
-    { name: 'Dashboard', path: '/', icon: Home },
-    { name: 'Upcoming Exams', path: '/upcoming', icon: Calendar },
-    { name: 'Exam History', path: '/history', icon: History },
-    { name: 'Analytics', path: '/analytics', icon: BarChart3 },
-    { name: 'Notifications', path: '/notifications', icon: Bell, badge: 3 },
-    { name: 'Settings', path: '/settings', icon: Settings },
-    { name: 'Profile', path: '/profile', icon: User },
-];
 
 export const Sidebar: React.FC = () => {
     const location = useLocation();
+    const { user } = useAuth();
+
+    const navItems = [
+        { name: 'Dashboard', path: '/', icon: LayoutDashboard },
+        { name: 'My Exams', path: '/upcoming', icon: Calendar },
+        { name: 'Results', path: '/analytics', icon: BarChart3 },
+        { name: 'System Check', path: '/system-check', icon: ShieldCheck },
+    ];
 
     return (
-        <div className="w-64 bg-white border-r border-gray-200 min-h-screen p-4 shadow-sm">
-            <div className="mb-6 px-4">
-                <h2 className="text-lg font-bold text-gray-900">Student Portal</h2>
-                <p className="text-xs text-gray-500 mt-1">Your exam dashboard</p>
-            </div>
-            <nav className="space-y-1">
-                {navItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = location.pathname === item.path;
+        <aside className="w-20 lg:w-72 flex-shrink-0 flex flex-col justify-between border-r border-[#e6e6dd] bg-surface-light h-screen sticky top-0 z-20 transition-all duration-300 font-display">
+            <div className="p-6 flex flex-col gap-8">
+                {/* Logo */}
+                <div className="flex items-center gap-3">
+                    <div className="bg-primary/20 p-2 rounded-xl flex items-center justify-center text-primary-content">
+                        <ShieldCheck className="w-8 h-8" strokeWidth={2} />
+                    </div>
+                    <div className="hidden lg:flex flex-col">
+                        <h1 className="text-lg font-bold leading-tight text-text-main">ProctorTool</h1>
+                        <p className="text-text-muted text-xs font-medium">Student Portal</p>
+                    </div>
+                </div>
 
-                    return (
-                        <Link
-                            key={item.path}
-                            to={item.path}
-                            className={`flex items-center justify-between px-4 py-3 rounded-lg transition-all duration-200 group ${
-                                isActive
-                                    ? 'bg-blue-600 text-white font-semibold shadow-md'
-                                    : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
-                            }`}
-                        >
-                            <div className="flex items-center gap-3">
-                                <Icon className="w-5 h-5" />
-                                <span>{item.name}</span>
-                            </div>
-                            {item.badge && item.badge > 0 && (
-                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                                    isActive 
-                                        ? 'bg-white text-blue-600' 
-                                        : 'bg-blue-600 text-white'
-                                }`}>
-                                    {item.badge}
+                {/* Navigation */}
+                <nav className="flex flex-col gap-2">
+                    {navItems.map((item) => {
+                        const isActive = location.pathname === item.path;
+                        const Icon = item.icon;
+                        return (
+                            <Link
+                                key={item.path}
+                                to={item.path}
+                                className={`flex items-center gap-4 px-4 py-3 rounded-full transition-colors group ${isActive
+                                    ? 'bg-primary text-primary-content'
+                                    : 'hover:bg-[#f4f4e6] text-text-muted hover:text-text-main'
+                                    }`}
+                            >
+                                <Icon className={`w-6 h-6 ${isActive ? 'fill-current' : ''}`} />
+                                <span className={`hidden lg:block text-sm font-medium ${isActive ? 'font-semibold' : ''}`}>
+                                    {item.name}
                                 </span>
-                            )}
-                        </Link>
-                    );
-                })}
-            </nav>
-        </div>
+                            </Link>
+                        );
+                    })}
+                </nav>
+            </div>
+
+            {/* User Profile (Bottom Sidebar) */}
+            <div className="p-6 border-t border-[#e6e6dd]">
+                <div className="flex items-center gap-3">
+                    <div className="relative">
+                        <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden border border-gray-300">
+                            {/* Placeholder or User Initials */}
+                            <span className="font-bold text-text-muted">{(user?.name || user?.email)?.[0]?.toUpperCase() || 'S'}</span>
+                        </div>
+                        <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white"></div>
+                    </div>
+                    <Link to="/profile" className="hidden lg:flex flex-col overflow-hidden hover:opacity-80 transition-opacity flex-1">
+                        <p className="text-sm font-bold text-text-main truncate w-full">{user?.name || user?.email?.split('@')[0] || 'Student'}</p>
+                        <p className="text-xs text-text-muted font-medium">View Profile</p>
+                    </Link>
+                </div>
+            </div>
+        </aside>
     );
 };
