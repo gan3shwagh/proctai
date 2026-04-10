@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🛡️ ProctAI — AI-Powered Exam Proctoring System
+#  ProctAI — AI-Powered Exam Proctoring System
 
 **Real-time AI proctoring with face detection, gaze tracking, object detection, and live WebRTC monitoring.**
 
